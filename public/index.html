@@ -3,72 +3,111 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#1d5f8a">
 <title>Paint by numbers</title>
 <style>
-:root{--bg:#f4f6f8;--ink:#1b222b;--mute:#5d6875;--line:#d5dbe2;--card:#fff;--acc:#2a6db5;--accink:#fff}
-@media (prefers-color-scheme:dark){:root{--bg:#14181d;--ink:#e8ecf0;--mute:#98a3b0;--line:#2b333c;--card:#1c2228;--acc:#6aa5e8;--accink:#0d1217}}
+:root{--bg:#edf0ec;--ink:#16211e;--mute:#566560;--line:#cbd5ce;--card:#fbfcfb;--acc:#1d5f8a;--accink:#fff;--moss:#6f8236;--topo:#1d5f8a}
+@media (prefers-color-scheme:dark){:root{--bg:#111815;--ink:#e6ede9;--mute:#9aa9a2;--line:#2a3631;--card:#18211e;--acc:#6db0e0;--accink:#0b1418;--moss:#a3b866;--topo:#6db0e0}}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Avenir Next","Segoe UI",system-ui,sans-serif}
-main{max-width:1000px;margin:0 auto;padding:20px 16px 48px}
-h1{font-size:1.7rem;margin:0 0 4px;letter-spacing:-.01em}
-.sub{color:var(--mute);margin:0 0 20px;max-width:60ch}
-.grid{display:grid;grid-template-columns:280px 1fr;gap:20px;align-items:start}
-@media (max-width:760px){.grid{grid-template-columns:1fr}}
-.panel{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px}
-label{display:block;font-weight:600;font-size:.92rem;margin:14px 0 4px}
-label:first-child{margin-top:0}
-label span{float:right;font-weight:400;color:var(--mute)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Avenir Next","Segoe UI",system-ui,sans-serif}
+.wrap{max-width:1040px;margin:0 auto;padding:0 18px}
+.hero{position:relative;overflow:hidden;border-bottom:1px solid var(--line);padding:44px 0 34px}
+.topo{position:absolute;right:-60px;top:-40px;width:560px;max-width:90%;color:var(--topo);opacity:.2;fill:none;stroke:currentColor;stroke-width:1.4;pointer-events:none}
+.hero .wrap{position:relative}
+.eyebrow{margin:0 0 6px;font-size:.78rem;letter-spacing:.16em;text-transform:uppercase;color:var(--moss);font-weight:700}
+h1{font:600 clamp(2.1rem,6vw,3.3rem)/1.05 "Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;margin:0 0 12px;letter-spacing:-.01em}
+.lede{margin:0 0 16px;max-width:52ch;font-size:1.08rem;color:var(--mute)}
+.badge{display:inline-flex;gap:8px;align-items:center;margin:0;padding:6px 12px;border:1px solid var(--line);border-radius:99px;background:var(--card);font-size:.86rem}
+.badge svg{width:15px;height:15px;flex:none;stroke:var(--moss);fill:none;stroke-width:2}
+main{padding:26px 18px 40px}
+.grid{display:grid;grid-template-columns:310px 1fr;gap:22px;align-items:start}
+@media (max-width:780px){.grid{grid-template-columns:1fr}}
+.panel,.result{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px}
+h2{display:flex;gap:10px;align-items:center;font-size:1rem;margin:22px 0 10px}
+h2:first-child{margin-top:0}
+.step{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--acc);color:var(--accink);font-size:.8rem}
+.drop{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;min-height:104px;padding:12px;text-align:center;border:2px dashed var(--line);border-radius:10px;cursor:pointer;color:var(--mute);font-size:.92rem;overflow:hidden;position:relative}
+.drop:hover,.drop.over,.drop:focus-within{border-color:var(--acc);color:var(--ink)}
+.drop input{position:absolute;opacity:0;inset:0;width:100%;height:100%;cursor:pointer}
+.drop img{display:none;max-height:90px;max-width:100%;border-radius:6px}
+.drop.has img{display:block}
+label.f{display:block;font-weight:600;font-size:.9rem;margin:12px 0 2px}
+label.f span{float:right;font-weight:400;color:var(--mute)}
+label.chk{display:flex;gap:8px;align-items:center;font-size:.9rem;margin:8px 0 0;color:var(--mute)}
 input[type=range]{width:100%;accent-color:var(--acc)}
-select,input[type=file]{width:100%;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:8px}
-button{font:inherit;font-weight:600;border:0;border-radius:6px;padding:10px 14px;cursor:pointer;background:var(--acc);color:var(--accink);width:100%;margin-top:16px}
-button:disabled{opacity:.45;cursor:not-allowed}
-button.ghost{background:transparent;color:var(--ink);border:1px solid var(--line);margin-top:8px}
+select{width:100%;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px}
+.btn{font:inherit;font-weight:600;border:0;border-radius:10px;padding:12px 14px;cursor:pointer;background:var(--acc);color:var(--accink);width:100%;margin-top:10px}
+.btn.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
+.btn:disabled{opacity:.4;cursor:not-allowed}
 :focus-visible{outline:3px solid var(--acc);outline-offset:2px}
-.tabs{display:flex;gap:6px;margin-bottom:12px}
-.tabs button{width:auto;margin:0;padding:6px 14px;background:transparent;color:var(--ink);border:1px solid var(--line)}
-.tabs button[aria-pressed=true]{background:var(--acc);color:var(--accink);border-color:var(--acc)}
-.stage{background:#fff;border:1px solid var(--line);border-radius:6px;display:flex;justify-content:center;min-height:200px;overflow:hidden}
+#status{color:var(--mute);font-size:.88rem;margin:10px 0 0;min-height:1.4em}
+#status.busy::before{content:"";display:inline-block;width:12px;height:12px;margin-right:8px;border:2px solid var(--line);border-top-color:var(--acc);border-radius:50%;vertical-align:-1px;animation:sp .8s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+.tabs{display:inline-flex;padding:3px;gap:2px;margin-bottom:12px;background:var(--bg);border:1px solid var(--line);border-radius:10px}
+.tabs button{font:inherit;font-size:.9rem;border:0;border-radius:8px;padding:6px 14px;cursor:pointer;background:transparent;color:var(--mute)}
+.tabs button[aria-pressed=true]{background:var(--card);color:var(--ink);font-weight:600;box-shadow:0 1px 3px rgba(0,0,0,.15)}
+.stage{background:#fff;border:1px solid var(--line);border-radius:8px;display:flex;justify-content:center;min-height:220px;overflow:hidden}
 canvas{max-width:100%;height:auto;display:block}
-#status{color:var(--mute);font-size:.9rem;margin:10px 0 0;min-height:1.4em}
-#key{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-top:14px}
-.sw{display:flex;align-items:center;gap:8px;font-size:.88rem}
-.sw i{width:26px;height:26px;border-radius:5px;border:1px solid var(--line);flex:none}
-.sw b{min-width:1.6em}
-.chk{display:flex;gap:8px;align-items:center;font-weight:400;margin:6px 0 0}
-.empty{align-self:center;color:var(--mute);padding:60px 20px;text-align:center}
+.empty{align-self:center;color:#6b7772;padding:56px 24px;text-align:center;font-size:.95rem}
+#key{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:8px;margin-top:14px}
+.sw{display:flex;align-items:center;gap:8px;font:inherit;font-size:.86rem;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:6px 8px;cursor:pointer;text-align:left}
+.sw:hover{border-color:var(--acc)}
+.sw i{width:26px;height:26px;border-radius:6px;border:1px solid rgba(0,0,0,.25);flex:none}
+.sw b{min-width:1.4em}
+.sw.ok span{color:var(--moss)}
+.hint{font-size:.8rem;color:var(--mute);margin:8px 0 0}
+footer{border-top:1px solid var(--line);padding:22px 0 34px;color:var(--mute);font-size:.86rem}
+footer p{margin:0 0 4px}
+footer strong{color:var(--ink)}
 </style>
 </head>
 <body>
-<main>
+<header class="hero">
+<svg class="topo" viewBox="0 0 560 360" aria-hidden="true"><path d="M20 250C70 150 150 190 210 120S350 60 430 120s110 90 100 160"/><path d="M70 270C110 190 170 215 220 160s130-55 200-10 90 70 80 140"/><path d="M125 290C150 235 195 250 235 205s90-35 145 0 70 55 60 100"/><path d="M185 310C200 275 230 280 255 250s60-18 95 5 45 35 38 60"/><path d="M245 330c12-22 30-20 48-34s36-8 52 8 20 22 18 30"/></svg>
+<div class="wrap">
+<p class="eyebrow">Landscape painting kit</p>
 <h1>Paint by numbers</h1>
-<p class="sub">Turn a photo into a numbered outline and a colour key you can print. Your photo is processed on this device and is never uploaded.</p>
+<p class="lede">Turn a favourite fell, tarn or valley photo into a numbered outline and colour key you can print and paint.</p>
+<p class="badge"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>Private: your photo is processed on this device and never uploaded.</p>
+</div>
+</header>
+<main class="wrap">
 <div class="grid">
  <section class="panel" aria-label="Settings">
-  <label for="file">Photo</label>
-  <input type="file" id="file" accept="image/*">
-  <label for="k">Colours <span id="kv">8</span></label>
+  <h2><span class="step">1</span>Choose a photo</h2>
+  <label class="drop" id="drop" for="file"><img id="thumb" alt="Selected photo preview"><span id="dropt"><b>Tap to choose</b> or drop a photo here</span><input type="file" id="file" accept="image/*"></label>
+  <h2><span class="step">2</span>Shape the result</h2>
+  <label class="f" for="k">Colours <span id="kv">8</span></label>
   <input type="range" id="k" min="3" max="24" value="8">
-  <label for="d">Detail <span id="dv">3</span></label>
+  <label class="f" for="d">Detail <span id="dv">3</span></label>
   <input type="range" id="d" min="1" max="5" value="3">
-  <label for="sk">Sky colours <span id="skv">Auto</span></label>
+  <label class="f" for="sk">Sky colours <span id="skv">Auto</span></label>
   <input type="range" id="sk" min="0" max="7" value="2" disabled>
   <label class="chk"><input type="checkbox" id="ska" checked> Auto sky/land split</label>
-  <label for="paper">Paper size</label>
+  <h2><span class="step">3</span>Make and print</h2>
+  <label class="f" for="paper">Paper size</label>
   <select id="paper"><option value="A5">A5</option><option value="A4">A4</option><option value="A3">A3</option></select>
-  <button id="go" disabled>Make paint by numbers</button>
-  <button id="pdf" class="ghost" disabled>Download PDF</button>
+  <button class="btn" id="go" disabled>Make paint by numbers</button>
+  <button class="btn ghost" id="pdf" disabled>Download PDF</button>
   <p id="status" role="status"></p>
  </section>
- <section>
+ <section class="result" aria-label="Result">
   <div class="tabs" role="group" aria-label="View">
    <button id="t1" aria-pressed="true">Numbered sheet</button>
    <button id="t2" aria-pressed="false">Colour preview</button>
   </div>
-  <div class="stage" id="stage"><div class="empty">Choose a photo to begin.</div></div>
+  <div class="stage" id="stage"><div class="empty">Your numbered sheet will appear here.</div></div>
   <div id="key" aria-label="Colour key"></div>
+  <p class="hint" id="hint" hidden>Tap a swatch to copy its hex code.</p>
  </section>
 </div>
 </main>
+<footer>
+<div class="wrap">
+<p><strong>Designed and coded by Claude with ideas from Andrew Edwards</strong>, working from his brief and test photos.</p>
+<p>Everything runs in your browser. No photos are uploaded or stored.</p>
+</div>
+</footer>
 <script>
 "use strict";
 const $=id=>document.getElementById(id);
@@ -83,9 +122,9 @@ $('ska').onchange=()=>{$('sk').disabled=$('ska').checked;skLabel()};
 $('sk').oninput=skLabel;
 $('d').oninput=e=>$('dv').textContent=e.target.value;
 $('file').onchange=e=>{
-  const f=e.target.files[0]; if(!f)return;
+  const f=e.target.files[0]; if(!f)return;$('dropt').textContent=f.name;
   const im=new Image();
-  im.onload=()=>{src=im;$('go').disabled=false;run();};
+  im.onload=()=>{src=im;$('thumb').src=im.src;$('drop').classList.add('has');$('go').disabled=false;run();};
   im.onerror=()=>status("That file could not be read as an image. Try a JPEG or PNG.");
   im.src=URL.createObjectURL(f);
 };
@@ -93,7 +132,11 @@ $('go').onclick=run;
 $('pdf').onclick=exportPDF;
 $('t1').onclick=()=>setView(1);
 $('t2').onclick=()=>setView(2);
-function status(t){$('status').textContent=t}
+const dz=$('drop');
+['dragenter','dragover'].forEach(v=>dz.addEventListener(v,e=>{e.preventDefault();dz.classList.add('over')}));
+['dragleave','drop'].forEach(v=>dz.addEventListener(v,e=>{e.preventDefault();dz.classList.remove('over')}));
+dz.addEventListener('drop',e=>{if(e.dataTransfer.files[0]){$('file').files=e.dataTransfer.files;$('file').dispatchEvent(new Event('change'))}});
+function status(t){const s=$('status');s.textContent=t;s.classList.toggle('busy',/\.\.\.$/.test(t))}
 function setView(v){
   view=v;$('t1').setAttribute('aria-pressed',v==1);$('t2').setAttribute('aria-pressed',v==2);
   if(R){const st=$('stage');st.textContent='';st.appendChild(v==1?R.sheet:R.ref);}
@@ -266,9 +309,11 @@ function process(img,K,detail,opt){
 }
 
 function showKey(){
-  const k=$('key');k.textContent='';
-  R.pal.forEach((o,i)=>{const d=document.createElement('div');d.className='sw';
-    d.innerHTML='<i style="background:'+o.hex+'"></i><b>'+(i+1)+'</b><span>'+o.hex+'</span>';k.appendChild(d)});
+  const k=$('key');k.textContent='';$('hint').hidden=false;
+  R.pal.forEach((o,i)=>{const d=document.createElement('button');d.type='button';d.className='sw';d.title='Copy '+o.hex;
+    d.innerHTML='<i style="background:'+o.hex+'"></i><b>'+(i+1)+'</b><span>'+o.hex+'</span>';
+    d.onclick=()=>{if(navigator.clipboard)navigator.clipboard.writeText(o.hex).catch(()=>{});const t=d.querySelector('span');t.textContent='Copied';setTimeout(()=>t.textContent=o.hex,900)};
+    k.appendChild(d)});
 }
 
 /* ---------- PDF export (no libraries) ---------- */
@@ -320,4 +365,3 @@ function makePDF(pages){
 </script>
 </body>
 </html>
-
