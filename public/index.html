@@ -34,12 +34,13 @@ canvas{max-width:100%;height:auto;display:block}
 .sw{display:flex;align-items:center;gap:8px;font-size:.88rem}
 .sw i{width:26px;height:26px;border-radius:5px;border:1px solid var(--line);flex:none}
 .sw b{min-width:1.6em}
+.chk{display:flex;gap:8px;align-items:center;font-weight:400;margin:6px 0 0}
 .empty{align-self:center;color:var(--mute);padding:60px 20px;text-align:center}
 </style>
 </head>
 <body>
 <main>
-<h1>Painting by numbers</h1>
+<h1>Paint by numbers</h1>
 <p class="sub">Turn a photo into a numbered outline and a colour key you can print. Your photo is processed on this device and is never uploaded.</p>
 <div class="grid">
  <section class="panel" aria-label="Settings">
@@ -49,6 +50,9 @@ canvas{max-width:100%;height:auto;display:block}
   <input type="range" id="k" min="3" max="24" value="8">
   <label for="d">Detail <span id="dv">3</span></label>
   <input type="range" id="d" min="1" max="5" value="3">
+  <label for="sk">Sky colours <span id="skv">Auto</span></label>
+  <input type="range" id="sk" min="0" max="7" value="2" disabled>
+  <label class="chk"><input type="checkbox" id="ska" checked> Auto sky/land split</label>
   <label for="paper">Paper size</label>
   <select id="paper"><option value="A5">A5</option><option value="A4">A4</option><option value="A3">A3</option></select>
   <button id="go" disabled>Make paint by numbers</button>
@@ -73,7 +77,10 @@ const PAPER={A5:[148,210],A4:[210,297],A3:[297,420]};
 const DETAIL=[0.0030,0.0020,0.0012,0.0007,0.0004]; // min region size as share of image
 let src=null,R=null,view=1;
 
-$('k').oninput=e=>$('kv').textContent=e.target.value;
+$('k').oninput=e=>{$('kv').textContent=e.target.value;$('sk').max=Math.max(1,e.target.value-1)};
+const skLabel=()=>{$('skv').textContent=$('ska').checked?'Auto':($('sk').value==0?'None':$('sk').value)};
+$('ska').onchange=()=>{$('sk').disabled=$('ska').checked;skLabel()};
+$('sk').oninput=skLabel;
 $('d').oninput=e=>$('dv').textContent=e.target.value;
 $('file').onchange=e=>{
   const f=e.target.files[0]; if(!f)return;
@@ -96,8 +103,8 @@ function run(){
   if(!src)return;
   $('go').disabled=true;$('pdf').disabled=true;status("Working on it...");
   setTimeout(()=>{
-    try{R=process(src,+$('k').value,+$('d').value);setView(view);showKey();$('pdf').disabled=false;
-      status(R.pal.length+" colours, "+R.regions+" regions, "+R.numbers+" numbers placed.");}
+    try{R=process(src,+$('k').value,+$('d').value,{auto:$('ska').checked,ks:+$('sk').value});if($('ska').checked){$('sk').value=R.ks;$('skv').textContent='Auto ('+R.ks+')'}setView(view);showKey();$('pdf').disabled=false;
+      status(R.pal.length+" colours ("+R.ks+" for sky), "+R.regions+" regions, "+R.numbers+" numbers placed.");}
     catch(err){console.error(err);status("Something went wrong. Try a smaller photo or fewer colours.");}
     $('go').disabled=false;
   },40);
@@ -132,7 +139,27 @@ function cc(lb,W,H){ // 4-connected components
   return {comp,n,area};
 }
 
-function process(img,K,detail){
+function kmeans(idx,wt,K,lab){
+  if(!idx.length||K<1)return [];
+  K=Math.min(K,idx.length);let seed=7;const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;
+  const dist=(i,c)=>{const a=lab[i*3]-c[0],b=lab[i*3+1]-c[1],d=lab[i*3+2]-c[2];return a*a+b*b+d*d};
+  const f=idx[Math.floor(rnd()*idx.length)],cen=[[lab[f*3],lab[f*3+1],lab[f*3+2]]];
+  const dm=new Float32Array(idx.length).fill(1e12);
+  while(cen.length<K){
+    let tot=0;const last=cen[cen.length-1];
+    idx.forEach((p,j)=>{const d=dist(p,last);if(d<dm[j])dm[j]=d;tot+=dm[j]*wt[j]});
+    let t=rnd()*tot,j=0;while(j<idx.length-1&&(t-=dm[j]*wt[j])>0)j++;
+    const p=idx[j];cen.push([lab[p*3],lab[p*3+1],lab[p*3+2]]);
+  }
+  for(let it=0;it<12;it++){
+    const s=cen.map(()=>[0,0,0,0]);
+    idx.forEach((p,j)=>{let b=0,bd=1e12;for(let k=0;k<K;k++){const d=dist(p,cen[k]);if(d<bd){bd=d;b=k}}
+      const q=s[b],w=wt[j];q[0]+=lab[p*3]*w;q[1]+=lab[p*3+1]*w;q[2]+=lab[p*3+2]*w;q[3]+=w});
+    s.forEach((q,k)=>{if(q[3])cen[k]=[q[0]/q[3],q[1]/q[3],q[2]/q[3]]});
+  }
+  return cen;
+}
+function process(img,K,detail,opt){
   const sc=LONG/Math.max(img.width,img.height),W=Math.round(img.width*sc),H=Math.round(img.height*sc),N=W*H;
   const c=document.createElement('canvas');c.width=W;c.height=H;
   const cx=c.getContext('2d',{willReadFrequently:true});cx.imageSmoothingQuality='high';cx.drawImage(img,0,0,W,H);
@@ -141,26 +168,41 @@ function process(img,K,detail){
   const ch=[0,1,2].map(k=>{let a=new Float32Array(N);for(let i=0;i<N;i++)a[i]=px[i*4+k];return box(box(a,W,H,2),W,H,2)});
   const lab=new Float32Array(N*3);
   for(let i=0;i<N;i++)toLab(ch[0][i],ch[1][i],ch[2][i],lab,i*3);
-  // k-means in Lab (sampled), k-means++ start
-  let seed=7;const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;
-  const idx=[];for(let i=0;i<N;i+=5)idx.push(i);
+  // sky / land split
   const dist=(i,c)=>{const a=lab[i*3]-c[0],b=lab[i*3+1]-c[1],d=lab[i*3+2]-c[2];return a*a+b*b+d*d};
-  const f=idx[Math.floor(rnd()*idx.length)],cen=[[lab[f*3],lab[f*3+1],lab[f*3+2]]];
-  const dm=new Float32Array(idx.length).fill(1e12);
-  while(cen.length<K){
-    let tot=0;const last=cen[cen.length-1];
-    idx.forEach((p,j)=>{const d=dist(p,last);if(d<dm[j])dm[j]=d;tot+=dm[j]});
-    let t=rnd()*tot,j=0;while(j<idx.length-1&&(t-=dm[j])>0)j++;
-    const p=idx[j];cen.push([lab[p*3],lab[p*3+1],lab[p*3+2]]);
+  const chroma=i=>Math.hypot(lab[i*3+1],lab[i*3+2]);
+  const sky=new Uint8Array(N);let Ks=0;
+  if(opt.auto||opt.ks>0){
+    const Lc=new Float32Array(N);for(let i=0;i<N;i++)Lc[i]=lab[i*3];
+    const m1=box(Lc,W,H,3),m2=box(Lc.map(v=>v*v),W,H,3);
+    let cand=new Float32Array(N);
+    for(let i=0;i<N;i++){const L=lab[i*3],tex=Math.sqrt(Math.max(0,m2[i]-m1[i]*m1[i]));
+      if(tex<8&&((lab[i*3+2]<-6&&L>27)||(chroma(i)<14&&L>49)))cand[i]=1}   // smooth + blue or bright grey
+    const ero=(m,r)=>box(m,W,H,r).map(v=>v>.995?1:0),dil=(m,r)=>box(m,W,H,r).map(v=>v>.005?1:0);
+    cand=ero(dil(dil(ero(cand,4),4),8),8);
+    const cu=Uint8Array.from(cand),g=cc(cu,W,H),top=new Uint8Array(g.n),sy=new Float64Array(g.n);
+    for(let p=0;p<N;p++)if(cu[p]){const c=g.comp[p];if(p<W)top[c]=1;sy[c]+=(p/W)|0}
+    let skyN=0,s1=0,s2=0;
+    for(let p=0;p<N;p++){const c=g.comp[p];   // sky touches the top edge, or is a big smooth patch in the upper part (enclosed by trees)
+      if(cu[p]&&(top[c]||(g.area[c]>.03*N&&sy[c]/g.area[c]<.6*H))){sky[p]=1;skyN++;s1+=lab[p*3];s2+=lab[p*3]*lab[p*3]}}
+    const frac=skyN/N;
+    if(frac>.03){
+      if(opt.auto){const sd=Math.sqrt(Math.max(0,s2/skyN-(s1/skyN)**2));   // flat skies need fewer colours
+        Ks=Math.max(1,Math.min(sd<6?2:4,Math.round(K*frac*1.3)))}
+      else Ks=opt.ks;
+      Ks=Math.min(Ks,K-1);
+    }
+    if(!Ks)sky.fill(0);
   }
-  for(let it=0;it<12;it++){
-    const s=cen.map(()=>[0,0,0,0]);
-    for(const p of idx){let b=0,bd=1e12;for(let k=0;k<K;k++){const d=dist(p,cen[k]);if(d<bd){bd=d;b=k}}
-      const q=s[b];q[0]+=lab[p*3];q[1]+=lab[p*3+1];q[2]+=lab[p*3+2];q[3]++;}
-    s.forEach((q,k)=>{if(q[3])cen[k]=[q[0]/q[3],q[1]/q[3],q[2]/q[3]]});
-  }
+  const li=[],lw=[],si=[],sw=[];
+  for(let i=0;i<N;i+=5){
+    if(sky[i]){si.push(i);sw.push(lab[i*3]>80?3:1)}          // keep white clouds distinct
+    else{li.push(i);lw.push(chroma(i)<18?3:1)}}             // keep rock and shadow from being swamped by grass
+  const landC=kmeans(li,lw,K-Ks,lab),cen=landC.concat(Ks?kmeans(si,sw,Ks,lab):[]),Kl=landC.length;
+  K=cen.length;
   let lb=new Uint8Array(N);
-  for(let i=0;i<N;i++){let b=0,bd=1e12;for(let k=0;k<K;k++){const d=dist(i,cen[k]);if(d<bd){bd=d;b=k}}lb[i]=b}
+  for(let i=0;i<N;i++){const from=sky[i]?Kl:0,to=sky[i]?K:Kl;let b=from,bd=1e12;
+    for(let k=from;k<to;k++){const d=dist(i,cen[k]);if(d<bd){bd=d;b=k}}lb[i]=b}
   // smooth region edges, then merge tiny regions
   const smooth=()=>{const best=new Float32Array(N).fill(-1),out=new Uint8Array(N);
     for(let k=0;k<K;k++){const ind=new Float32Array(N);let any=false;
@@ -220,7 +262,7 @@ function process(img,K,detail){
       const rr=fs*9;for(let y=Math.max(0,by-rr|0);y<Math.min(h,by+rr);y++)for(let x=Math.max(0,bx-rr|0);x<Math.min(w,bx+rr);x++)if((x-bx)**2+(y-by)**2<rr*rr)m[y*w+x]=0;
     }
   }
-  return {W,H,sheet,ref,pal:used,regions:n,numbers};
+  return {W,H,sheet,ref,pal:used,regions:n,numbers,ks:Ks};
 }
 
 function showKey(){
@@ -278,3 +320,4 @@ function makePDF(pages){
 </script>
 </body>
 </html>
+
