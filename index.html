@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Paint by numbers</title>
+<style>
+:root{--bg:#f4f6f8;--ink:#1b222b;--mute:#5d6875;--line:#d5dbe2;--card:#fff;--acc:#2a6db5;--accink:#fff}
+@media (prefers-color-scheme:dark){:root{--bg:#14181d;--ink:#e8ecf0;--mute:#98a3b0;--line:#2b333c;--card:#1c2228;--acc:#6aa5e8;--accink:#0d1217}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Avenir Next","Segoe UI",system-ui,sans-serif}
+main{max-width:1000px;margin:0 auto;padding:20px 16px 48px}
+h1{font-size:1.7rem;margin:0 0 4px;letter-spacing:-.01em}
+.sub{color:var(--mute);margin:0 0 20px;max-width:60ch}
+.grid{display:grid;grid-template-columns:280px 1fr;gap:20px;align-items:start}
+@media (max-width:760px){.grid{grid-template-columns:1fr}}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px}
+label{display:block;font-weight:600;font-size:.92rem;margin:14px 0 4px}
+label:first-child{margin-top:0}
+label span{float:right;font-weight:400;color:var(--mute)}
+input[type=range]{width:100%;accent-color:var(--acc)}
+select,input[type=file]{width:100%;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:8px}
+button{font:inherit;font-weight:600;border:0;border-radius:6px;padding:10px 14px;cursor:pointer;background:var(--acc);color:var(--accink);width:100%;margin-top:16px}
+button:disabled{opacity:.45;cursor:not-allowed}
+button.ghost{background:transparent;color:var(--ink);border:1px solid var(--line);margin-top:8px}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.tabs{display:flex;gap:6px;margin-bottom:12px}
+.tabs button{width:auto;margin:0;padding:6px 14px;background:transparent;color:var(--ink);border:1px solid var(--line)}
+.tabs button[aria-pressed=true]{background:var(--acc);color:var(--accink);border-color:var(--acc)}
+.stage{background:#fff;border:1px solid var(--line);border-radius:6px;display:flex;justify-content:center;min-height:200px;overflow:hidden}
+canvas{max-width:100%;height:auto;display:block}
+#status{color:var(--mute);font-size:.9rem;margin:10px 0 0;min-height:1.4em}
+#key{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-top:14px}
+.sw{display:flex;align-items:center;gap:8px;font-size:.88rem}
+.sw i{width:26px;height:26px;border-radius:5px;border:1px solid var(--line);flex:none}
+.sw b{min-width:1.6em}
+.empty{align-self:center;color:var(--mute);padding:60px 20px;text-align:center}
+</style>
+</head>
+<body>
+<main>
+<h1>Paint by numbers</h1>
+<p class="sub">Turn a photo into a numbered outline and a colour key you can print. Your photo is processed on this device and is never uploaded.</p>
+<div class="grid">
+ <section class="panel" aria-label="Settings">
+  <label for="file">Photo</label>
+  <input type="file" id="file" accept="image/*">
+  <label for="k">Colours <span id="kv">8</span></label>
+  <input type="range" id="k" min="3" max="24" value="8">
+  <label for="d">Detail <span id="dv">3</span></label>
+  <input type="range" id="d" min="1" max="5" value="3">
+  <label for="paper">Paper size</label>
+  <select id="paper"><option value="A5">A5</option><option value="A4">A4</option><option value="A3">A3</option></select>
+  <button id="go" disabled>Make paint by numbers</button>
+  <button id="pdf" class="ghost" disabled>Download PDF</button>
+  <p id="status" role="status"></p>
+ </section>
+ <section>
+  <div class="tabs" role="group" aria-label="View">
+   <button id="t1" aria-pressed="true">Numbered sheet</button>
+   <button id="t2" aria-pressed="false">Colour preview</button>
+  </div>
+  <div class="stage" id="stage"><div class="empty">Choose a photo to begin.</div></div>
+  <div id="key" aria-label="Colour key"></div>
+ </section>
+</div>
+</main>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const LONG=1400;                                  // working resolution (long side, px)
+const PAPER={A5:[148,210],A4:[210,297],A3:[297,420]};
+const DETAIL=[0.0030,0.0020,0.0012,0.0007,0.0004]; // min region size as share of image
+let src=null,R=null,view=1;
+
+$('k').oninput=e=>$('kv').textContent=e.target.value;
+$('d').oninput=e=>$('dv').textContent=e.target.value;
+$('file').onchange=e=>{
+  const f=e.target.files[0]; if(!f)return;
+  const im=new Image();
+  im.onload=()=>{src=im;$('go').disabled=false;run();};
+  im.onerror=()=>status("That file could not be read as an image. Try a JPEG or PNG.");
+  im.src=URL.createObjectURL(f);
+};
+$('go').onclick=run;
+$('pdf').onclick=exportPDF;
+$('t1').onclick=()=>setView(1);
+$('t2').onclick=()=>setView(2);
+function status(t){$('status').textContent=t}
+function setView(v){
+  view=v;$('t1').setAttribute('aria-pressed',v==1);$('t2').setAttribute('aria-pressed',v==2);
+  if(R){const st=$('stage');st.textContent='';st.appendChild(v==1?R.sheet:R.ref);}
+}
+
+function run(){
+  if(!src)return;
+  $('go').disabled=true;$('pdf').disabled=true;status("Working on it...");
+  setTimeout(()=>{
+    try{R=process(src,+$('k').value,+$('d').value);setView(view);showKey();$('pdf').disabled=false;
+      status(R.pal.length+" colours, "+R.regions+" regions, "+R.numbers+" numbers placed.");}
+    catch(err){console.error(err);status("Something went wrong. Try a smaller photo or fewer colours.");}
+    $('go').disabled=false;
+  },40);
+}
+
+/* ---------- image processing ---------- */
+function box(a,W,H,r){
+  const t=new Float32Array(a.length),o=new Float32Array(a.length),n=2*r+1,cl=(v,m)=>v<0?0:v>m?m:v;
+  for(let y=0;y<H;y++){const b=y*W;let s=0;for(let i=-r;i<=r;i++)s+=a[b+cl(i,W-1)];
+    for(let x=0;x<W;x++){t[b+x]=s/n;s+=a[b+cl(x+r+1,W-1)]-a[b+cl(x-r,W-1)];}}
+  for(let x=0;x<W;x++){let s=0;for(let i=-r;i<=r;i++)s+=t[cl(i,H-1)*W+x];
+    for(let y=0;y<H;y++){o[y*W+x]=s/n;s+=t[cl(y+r+1,H-1)*W+x]-t[cl(y-r,H-1)*W+x];}}
+  return o;
+}
+const LIN=new Float32Array(256).map((_,i)=>{const v=i/255;return v>.04045?Math.pow((v+.055)/1.055,2.4):v/12.92});
+function toLab(r,g,b,out,i){
+  r=LIN[r|0];g=LIN[g|0];b=LIN[b|0];
+  const h=t=>t>.008856?Math.cbrt(t):7.787*t+16/116;
+  const X=h((.4124*r+.3576*g+.1805*b)/.95047),Y=h(.2126*r+.7152*g+.0722*b),Z=h((.0193*r+.1192*g+.9505*b)/1.08883);
+  out[i]=116*Y-16;out[i+1]=500*(X-Y);out[i+2]=200*(Y-Z);
+}
+function cc(lb,W,H){ // 4-connected components
+  const N=W*H,comp=new Int32Array(N).fill(-1),st=new Int32Array(N),area=[];let n=0;
+  for(let s=0;s<N;s++){if(comp[s]>=0)continue;
+    const L=lb[s];let sp=0,a=0;st[sp++]=s;comp[s]=n;
+    while(sp){const p=st[--sp];a++;const x=p%W;
+      if(x>0&&comp[p-1]<0&&lb[p-1]==L){comp[p-1]=n;st[sp++]=p-1}
+      if(x<W-1&&comp[p+1]<0&&lb[p+1]==L){comp[p+1]=n;st[sp++]=p+1}
+      if(p>=W&&comp[p-W]<0&&lb[p-W]==L){comp[p-W]=n;st[sp++]=p-W}
+      if(p<N-W&&comp[p+W]<0&&lb[p+W]==L){comp[p+W]=n;st[sp++]=p+W}}
+    area.push(a);n++;}
+  return {comp,n,area};
+}
+
+function process(img,K,detail){
+  const sc=LONG/Math.max(img.width,img.height),W=Math.round(img.width*sc),H=Math.round(img.height*sc),N=W*H;
+  const c=document.createElement('canvas');c.width=W;c.height=H;
+  const cx=c.getContext('2d',{willReadFrequently:true});cx.imageSmoothingQuality='high';cx.drawImage(img,0,0,W,H);
+  const px=cx.getImageData(0,0,W,H).data;
+  // blur each channel to remove noise
+  const ch=[0,1,2].map(k=>{let a=new Float32Array(N);for(let i=0;i<N;i++)a[i]=px[i*4+k];return box(box(a,W,H,2),W,H,2)});
+  const lab=new Float32Array(N*3);
+  for(let i=0;i<N;i++)toLab(ch[0][i],ch[1][i],ch[2][i],lab,i*3);
+  // k-means in Lab (sampled), k-means++ start
+  let seed=7;const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;
+  const idx=[];for(let i=0;i<N;i+=5)idx.push(i);
+  const dist=(i,c)=>{const a=lab[i*3]-c[0],b=lab[i*3+1]-c[1],d=lab[i*3+2]-c[2];return a*a+b*b+d*d};
+  const f=idx[Math.floor(rnd()*idx.length)],cen=[[lab[f*3],lab[f*3+1],lab[f*3+2]]];
+  const dm=new Float32Array(idx.length).fill(1e12);
+  while(cen.length<K){
+    let tot=0;const last=cen[cen.length-1];
+    idx.forEach((p,j)=>{const d=dist(p,last);if(d<dm[j])dm[j]=d;tot+=dm[j]});
+    let t=rnd()*tot,j=0;while(j<idx.length-1&&(t-=dm[j])>0)j++;
+    const p=idx[j];cen.push([lab[p*3],lab[p*3+1],lab[p*3+2]]);
+  }
+  for(let it=0;it<12;it++){
+    const s=cen.map(()=>[0,0,0,0]);
+    for(const p of idx){let b=0,bd=1e12;for(let k=0;k<K;k++){const d=dist(p,cen[k]);if(d<bd){bd=d;b=k}}
+      const q=s[b];q[0]+=lab[p*3];q[1]+=lab[p*3+1];q[2]+=lab[p*3+2];q[3]++;}
+    s.forEach((q,k)=>{if(q[3])cen[k]=[q[0]/q[3],q[1]/q[3],q[2]/q[3]]});
+  }
+  let lb=new Uint8Array(N);
+  for(let i=0;i<N;i++){let b=0,bd=1e12;for(let k=0;k<K;k++){const d=dist(i,cen[k]);if(d<bd){bd=d;b=k}}lb[i]=b}
+  // smooth region edges, then merge tiny regions
+  const smooth=()=>{const best=new Float32Array(N).fill(-1),out=new Uint8Array(N);
+    for(let k=0;k<K;k++){const ind=new Float32Array(N);let any=false;
+      for(let i=0;i<N;i++)if(lb[i]==k){ind[i]=1;any=true}
+      if(!any)continue;const b=box(box(ind,W,H,4),W,H,4);
+      for(let i=0;i<N;i++)if(b[i]>best[i]){best[i]=b[i];out[i]=k}}
+    lb=out};
+  const minA=DETAIL[detail-1]*N;
+  const merge=()=>{for(let pass=0;pass<6;pass++){
+    const {comp,n,area}=cc(lb,W,H),small=area.map(a=>a<minA);
+    if(!small.some(Boolean))break;
+    const cnt=new Int32Array(n*K),add=(c,l)=>{if(small[c])cnt[c*K+l]++};
+    for(let p=0;p<N;p++){const x=p%W;
+      if(x<W-1&&comp[p]!=comp[p+1]){add(comp[p],lb[p+1]);add(comp[p+1],lb[p])}
+      if(p<N-W&&comp[p]!=comp[p+W]){add(comp[p],lb[p+W]);add(comp[p+W],lb[p])}}
+    const nl=new Int16Array(n).fill(-1);
+    for(let c=0;c<n;c++)if(small[c]){let b=-1,bv=0;for(let k=0;k<K;k++)if(cnt[c*K+k]>bv){bv=cnt[c*K+k];b=k}nl[c]=b}
+    for(let p=0;p<N;p++){const v=nl[comp[p]];if(v>=0)lb[p]=v}}};
+  smooth();merge();smooth();merge();
+  // mean colour per label, number dark to light
+  const sum=Array.from({length:K},()=>[0,0,0,0]);
+  for(let i=0;i<N;i++){const s=sum[lb[i]];s[0]+=px[i*4];s[1]+=px[i*4+1];s[2]+=px[i*4+2];s[3]++}
+  const used=sum.map((s,k)=>({k,s})).filter(o=>o.s[3]>0).map(o=>({k:o.k,rgb:[0,1,2].map(j=>Math.round(o.s[j]/o.s[3]))}));
+  used.forEach(o=>o.lum=.2126*o.rgb[0]+.7152*o.rgb[1]+.0722*o.rgb[2]);
+  used.sort((a,b)=>a.lum-b.lum);
+  const map=new Int16Array(K);used.forEach((o,i)=>{map[o.k]=i+1;o.hex='#'+o.rgb.map(v=>v.toString(16).padStart(2,'0')).join('').toUpperCase()});
+  for(let i=0;i<N;i++)lb[i]=map[lb[i]];
+  // sheet: outlines
+  const sheet=document.createElement('canvas');sheet.width=W;sheet.height=H;
+  const sx=sheet.getContext('2d'),im=sx.createImageData(W,H),d=im.data;d.fill(255);
+  const dot=p=>{d[p*4]=d[p*4+1]=d[p*4+2]=70};
+  for(let p=0;p<N;p++){const x=p%W;
+    if(x<W-1&&lb[p]!=lb[p+1]){dot(p);dot(p+1)}
+    if(p<N-W&&lb[p]!=lb[p+W]){dot(p);dot(p+W)}}
+  sx.putImageData(im,0,0);
+  // reference preview
+  const ref=document.createElement('canvas');ref.width=W;ref.height=H;
+  const rx=ref.getContext('2d'),ri=rx.createImageData(W,H);
+  for(let i=0;i<N;i++){const o=used[lb[i]-1].rgb;ri.data[i*4]=o[0];ri.data[i*4+1]=o[1];ri.data[i*4+2]=o[2];ri.data[i*4+3]=255}
+  rx.putImageData(ri,0,0);
+  // numbers: one per region, extra ones in big regions
+  const fs=Math.round(LONG*.0155);sx.font=fs+'px sans-serif';sx.textAlign='center';sx.textBaseline='middle';sx.fillStyle='#222';
+  const {comp,n}=cc(lb,W,H);
+  const bb=Array.from({length:n},()=>[W,H,-1,-1]);
+  for(let p=0;p<N;p++){const b=bb[comp[p]],x=p%W,y=(p/W)|0;if(x<b[0])b[0]=x;if(y<b[1])b[1]=y;if(x>b[2])b[2]=x;if(y>b[3])b[3]=y}
+  let numbers=0;
+  for(let c=0;c<n;c++){
+    const [x0,y0,x1,y1]=bb[c],w=x1-x0+3,h=y1-y0+3,m=new Float32Array(w*h);
+    for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++)m[(y-y0+1)*w+x-x0+1]=comp[y*W+x]==c?1e9:0;
+    for(let y=1;y<h;y++)for(let x=1;x<w-1;x++){const i=y*w+x;if(m[i])m[i]=Math.min(m[i],m[i-1]+1,m[i-w]+1,m[i-w-1]+1.41,m[i-w+1]+1.41)}
+    for(let y=h-2;y>=0;y--)for(let x=w-2;x>=1;x--){const i=y*w+x;if(m[i])m[i]=Math.min(m[i],m[i+1]+1,m[i+w]+1,m[i+w+1]+1.41,m[i+w-1]+1.41)}
+    for(let t=0;t<8;t++){
+      let bi=0,bv=-1;for(let i=0;i<m.length;i++)if(m[i]>bv){bv=m[i];bi=i}
+      if(t>0&&bv<fs*3)break;
+      const bx=bi%w,by=(bi/w)|0;
+      sx.fillText(String(lb[(y0+by-1)*W+x0+bx-1]),x0+bx-1,y0+by-1);numbers++;
+      const rr=fs*9;for(let y=Math.max(0,by-rr|0);y<Math.min(h,by+rr);y++)for(let x=Math.max(0,bx-rr|0);x<Math.min(w,bx+rr);x++)if((x-bx)**2+(y-by)**2<rr*rr)m[y*w+x]=0;
+    }
+  }
+  return {W,H,sheet,ref,pal:used,regions:n,numbers};
+}
+
+function showKey(){
+  const k=$('key');k.textContent='';
+  R.pal.forEach((o,i)=>{const d=document.createElement('div');d.className='sw';
+    d.innerHTML='<i style="background:'+o.hex+'"></i><b>'+(i+1)+'</b><span>'+o.hex+'</span>';k.appendChild(d)});
+}
+
+/* ---------- PDF export (no libraries) ---------- */
+function exportPDF(){
+  if(!R)return;
+  const [a,b]=PAPER[$('paper').value],land=R.W>R.H,mw=land?b:a,mh=land?a:b,k=200/25.4;
+  const mk=()=>{const c=document.createElement('canvas');c.width=Math.round(mw*k);c.height=Math.round(mh*k);
+    const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.imageSmoothingQuality='high';return [c,x]};
+  const fit=(x,img,bx,by,bw,bh)=>{const s=Math.min(bw/img.width,bh/img.height),w=img.width*s,h=img.height*s;
+    x.drawImage(img,bx+(bw-w)/2,by,w,h);x.strokeStyle='#999';x.lineWidth=1;x.strokeRect(bx+(bw-w)/2,by,w,h);return [w,h]};
+  const m=10*k;
+  // page 1: numbered sheet
+  const [c1,x1]=mk();fit(x1,R.sheet,m,m,c1.width-2*m,c1.height-2*m-7*k);
+  x1.fillStyle='#666';x1.font=(3*k)+'px sans-serif';x1.textBaseline='alphabetic';
+  x1.fillText('Paint by numbers - '+R.pal.length+' colours - colour key on next page',m,c1.height-m+2*k);
+  // page 2: key and reference
+  const [c2,x2]=mk();x2.fillStyle='#000';x2.font='bold '+(5*k)+'px sans-serif';x2.fillText('Colour key',m,m+4*k);
+  const rowH=9*k,perCol=land?Math.floor((c2.height-2*m-10*k)/rowH):Math.min(12,R.pal.length),colW=(land?0.45*(c2.width-2*m):(c2.width-2*m)/2);
+  R.pal.forEach((o,i)=>{const col=(i/perCol)|0,row=i%perCol,x=m+col*colW,y=m+10*k+row*rowH;
+    x2.fillStyle=o.hex;x2.fillRect(x,y,11*k,7*k);x2.strokeStyle='#000';x2.lineWidth=1;x2.strokeRect(x,y,11*k,7*k);
+    x2.fillStyle='#000';x2.font='bold '+(4*k)+'px sans-serif';x2.fillText(String(i+1),x+14*k,y+5*k);
+    x2.fillStyle='#555';x2.font=(3*k)+'px sans-serif';x2.fillText(o.hex,x+(i+1>9?24:21)*k,y+5*k)});
+  const cols=Math.ceil(R.pal.length/perCol);
+  if(land){const bx=m+Math.ceil(cols)*colW+4*k;fit(x2,R.ref,bx,m+10*k,c2.width-m-bx,c2.height-2*m-10*k)}
+  else{const by=m+10*k+Math.min(perCol,R.pal.length)*rowH+6*k;fit(x2,R.ref,m,by,c2.width-2*m,c2.height-m-by)}
+  const pg=[c1,c2].map(c=>{const bin=atob(c.toDataURL('image/jpeg',.92).split(',')[1]),u=new Uint8Array(bin.length);
+    for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);
+    return {jpg:u,w:c.width,h:c.height,pw:(mw*72/25.4).toFixed(2),ph:(mh*72/25.4).toFixed(2)}});
+  const blob=makePDF(pg),l=document.createElement('a');
+  l.href=URL.createObjectURL(blob);l.download='paint-by-numbers-'+$('paper').value+'.pdf';l.click();
+}
+function makePDF(pages){
+  const parts=[],offs=[];let off=0;const enc=new TextEncoder();
+  const add=x=>{const b=typeof x=='string'?enc.encode(x):x;parts.push(b);off+=b.length};
+  const obj=(n,body)=>{offs[n]=off;add(n+' 0 obj\n'+body+'\nendobj\n')};
+  add('%PDF-1.4\n');
+  obj(1,'<</Type/Catalog/Pages 2 0 R>>');
+  obj(2,'<</Type/Pages/Kids['+pages.map((_,i)=>(3+3*i)+' 0 R').join(' ')+']/Count '+pages.length+'>>');
+  pages.forEach((p,i)=>{const b=3+3*i,cs='q '+p.pw+' 0 0 '+p.ph+' 0 0 cm /Im0 Do Q';
+    obj(b,'<</Type/Page/Parent 2 0 R/MediaBox[0 0 '+p.pw+' '+p.ph+']/Resources<</XObject<</Im0 '+(b+2)+' 0 R>>>>/Contents '+(b+1)+' 0 R>>');
+    obj(b+1,'<</Length '+cs.length+'>>\nstream\n'+cs+'\nendstream');
+    offs[b+2]=off;add((b+2)+' 0 obj\n<</Type/XObject/Subtype/Image/Width '+p.w+'/Height '+p.h+'/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode/Length '+p.jpg.length+'>>\nstream\n');
+    add(p.jpg);add('\nendstream\nendobj\n')});
+  const n=3+3*pages.length,xo=off;let x='xref\n0 '+n+'\n0000000000 65535 f \n';
+  for(let i=1;i<n;i++)x+=String(offs[i]).padStart(10,'0')+' 00000 n \n';
+  add(x+'trailer\n<</Size '+n+'/Root 1 0 R>>\nstartxref\n'+xo+'\n%%EOF');
+  return new Blob(parts,{type:'application/pdf'});
+}
+</script>
+</body>
+</html>
